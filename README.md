@@ -1,39 +1,37 @@
-# 2025Dec01 Concepts in Parasitology Genomics II materials
+# 2026 November 30 Concepts in Parasitology Genomics II materials
 
-To access the slides that accompanies this workshop: [click here!](https://kirstymccann.github.io/2025_CiP_pfal_outbreak_workshop/)
+To access the slides that accompanies this workshop: [click here!]
 
 ## Contents
 - `metadata_samples.txt` - this file contains the name of the dataset samples and information recording the collection site, country and if there are any drug resistant mutations present.
 - `SEA_180snp_DR.vcf` - Southeast Asia dataset
 - `AFR_180snp.vcf` - African datatset
 
-## DISCLAIMER
+## Disclaimer
 
-The following tutorial is simulated for workshops purposes.
-
-This workshop should only be used for training purposes.
+**Simulated data and scenario for teaching only.** The scenario is fictional and is not evidence of an actual outbreak or malaria-free status in the stated location. The genotype and resistance datasets are synthetic; conclusions must not be applied to public health decisions.
 
 ## The Scenario
 
-In early 2025, an unexpected cluster of approximately 200 Plasmodium falciparum malaria cases was reported in a district of Namibia, Africa that had previously achieved malaria-free status in 2019. This district is a popular tourism destination, attracting visitors from across the world, making imported infections a key concern for surveillance teams.
+In early 2026, an unexpected cluster of approximately 200 *Plasmodium falciparum* malaria cases was reported in a simulated district of Namibia that had previously achieved malaria-free status in 2019. The district attracts international tourists, while cross-border movement, particularly from Angola, also creates opportunities for importation. Surveillance teams are investigating three hypotheses:
 
-Although local transmission in Namibia had been largely interrupted, bordering countries particularly Angola continue to experience substantial malaria transmission, including recent surges in case numbers. Because of the region’s interconnected human movement and historical importation events, rapid genomic investigation was initiated to determine whether this new outbreak represented:
-
-- A resurgence of local parasite circulation,
-
-- Ongoing regional transmission from neighbouring endemic countries, or
-
-- An imported outbreak from outside Africa.
+- **Local resurgence:** parasites persisting or circulating locally.
+- **Regional importation:** introduction from neighbouring African populations.
+- **Long-distance importation:** introduction from outside Africa.
 
 To investigate, all cases were genotyped using a global **180-SNP barcode**, providing a compact yet highly informative set of markers for population structure, relatedness, and transmission inference.
+
+The team genotyped **200 Namibian outbreak samples** and reference samples from Africa and Southeast Asia using a common **180-SNP barcode**. You have two VCF files and sample metadata. **Which genetic evidence supports or challenges each hypothesis?**
+
+Genetic similarity can support a hypothesis about ancestry, but **cannot independently establish the direction of parasite movement or the place of infection**. Discuss travel history, sampling bias, and unsampled populations.
 
 ## How to use this workshop?
 
 **1. Clone this repository**
 - Open Terminal (Mac/Linux) or PowerShell (Windows), then run:
-- git clone https://github.com/KirstyMcCann/2025Dec01_Concepts_in_Parasitology_GenomicsII_materials.git
+- git clone https://github.com/KirstyMcCann/2026Nov30_Concepts_in_Parasitology_GenomicsII_materials.git
 - Then move into the project folder:
-- cd 2025Dec01_Concepts_in_Parasitology_GenomicsII_materials
+- cd 2026Nov30_Concepts_in_Parasitology_GenomicsII_materials
 
 OR
 
@@ -47,43 +45,56 @@ OR
 
 **2. Install Required Software**
 - You will need at least:
-- R (≥4.2)
-- Download from: https://cran.r-project.org/
+  - R (version 4.2 or later): [https://cran.r-project.org/]
+  - RStudio Desktop: [https://posit.co/download/rstudio-desktop/]
 
 **3. Install Required R Packages**
 
 Start RStudio
-Then run the following in the Console:
 
-required <- c(
-  "vcfR", "adegenet", "poppr", "ape", "pegas", "ggplot2",
-  "dplyr", "reshape2", "ggtree", "viridis", "dartR.base",
-  "hierfstat", "tidyr", "sf", "rnaturalearth",
-  "rnaturalearthdata", "scales", "purrr"
+The required packages are:
+- rmarkdown — running the workshop document
+- knitr — executing and displaying R code chunks
+- ggplot2 — data visualisation
+- ape — phylogenetic analysis and neighbour-joining trees
+- adegenet — population genetic analyses, including DAPC
+
+Recommended installation method
+- Open the workshop project folder.
+- Locate and open setup.R.
+- Click Source to run the entire script.
+The script will check which packages are already installed and install any missing packages.
+
+Alternative: manual installation
+If you experience difficulties running setup.R, copy the following code into the RStudio Console:
+install.packages(
+  c("rmarkdown", "knitr", "ggplot2", "ape", "adegenet"),
+  repos = "https://cloud.r-project.org"
 )
 
-install.packages(required)
+**4. Check the Data Files**
 
-**4. Place the Data Files**
+All required input files are provided in the data/ folder:
 
-Required input files are availble in:
+data/
+├── metadata_samples.txt
+├── SEA_180snp_DR.vcf
+└── AFR_180snp_DR.vcf
 
-/data/
+These files contain simulated Plasmodium falciparum genotypes and associated sample metadata.
 
+**Important**: Keep the original filenames and folder structure. The RMarkdown uses relative file paths to locate the data.
 
-Specifically:
+**5. Open and run the workshop**
 
-- metadata_samples.txt
-- SEA_180snp_DR.vcf
-- AFR_180snp_DR.vcf
+1. Open RStudio and set the working directory to the workshop folder.
+2. Open the workshop .Rmd file.
+3. Run the code chunks sequentially using the green Run buttons.
+4. You can also use Knit to generate an HTML report, although running individual chunks is recommended during the practical session.
 
-(You can find them in the workshop repo or download from Workshop Drive)
-
-**You can then work through the Rmarkdown script during the workshop while we go through it**
-
-The workshop can be repeated and the slides presented during the workshop will be provided following the workshop and found here.
+**Troubleshooting**: If you encounter an error, check that you have run the preceding code chunks, installed the required packages, and opened the workshop from the correct working directory.
 
 ## **Credits**
 
-Developed and maintained by Dr Kirsty McCann for teaching 2025 Concepts in Parasitology Course - Genomics II in R.
+Developed and maintained by Dr Kirsty McCann for teaching 2026 Concepts in Parasitology Course - Genomics II in R.
 
