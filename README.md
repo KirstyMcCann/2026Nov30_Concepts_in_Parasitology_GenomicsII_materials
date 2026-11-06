@@ -74,12 +74,15 @@ install.packages(
 
 **4. Check the Data Files**
 
-All required input files are provided in the data/ folder:
 
+All required input files are provided in the `data/` folder:
+
+```
 data/
 ├── metadata_samples.txt
 ├── SEA_180snp_DR.vcf
 └── AFR_180snp_DR.vcf
+```
 
 These files contain simulated Plasmodium falciparum genotypes and associated sample metadata.
 
