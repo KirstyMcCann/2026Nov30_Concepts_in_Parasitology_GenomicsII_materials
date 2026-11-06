@@ -8,11 +8,13 @@ output:
     number_sections: true
 ---
 
-## Disclaimer and scenario
+## Disclaimer
 
 **Simulated data and scenario for teaching only.** The scenario is fictional and is not evidence of an actual outbreak or malaria-free status in the stated location. The genotype and resistance datasets are synthetic; conclusions must not be applied to public health decisions.
 
-In early 2025, an unexpected cluster of approximately 200 *Plasmodium falciparum* malaria cases was reported in a simulated district of Namibia that had previously achieved malaria-free status in 2019. The district attracts international tourists, while cross-border movement, particularly from Angola, also creates opportunities for importation. Surveillance teams are investigating three hypotheses:
+## The Scenario
+
+In early 2026, an unexpected cluster of approximately 200 *Plasmodium falciparum* malaria cases was reported in a simulated district of Namibia that had previously achieved malaria-free status in 2019. The district attracts international tourists, while cross-border movement, particularly from Angola, also creates opportunities for importation. Surveillance teams are investigating three hypotheses:
 
 - **Local resurgence:** parasites persisting or circulating locally.
 - **Regional importation:** introduction from neighbouring African populations.
@@ -22,6 +24,7 @@ The team genotyped **200 Namibian outbreak samples** and reference samples from 
 
 Genetic similarity can support a hypothesis about ancestry, but **cannot independently establish the direction of parasite movement or the place of infection**. Discuss travel history, sampling bias, and unsampled populations.
 
+
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
                       fig.width = 9, fig.height = 5)
@@ -29,22 +32,33 @@ knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
 
 ## 1. Load packages and datasets
 
-Run `setup.R` **once before the workshop**, not inside this document. Open this RMarkdown from the workshop project folder. If packages cannot be installed, ask for the instructor's prepared Posit Cloud project.
+Run `setup.R` **once before the workshop**, not inside this document. All core analytical functions are shown below. Open this RMarkdown from the workshop project folder.
+
+**Note**: The #'s throughout the file are comments, if you remove the # from the line in the code chunk you can run that line.
 
 ```{r load-packages}
 library(ggplot2)
 library(ape)
 library(adegenet)
 source('scripts/helpers.R')
+```
+
+```{r load-data}
 meta <- read.delim('data/metadata_samples.txt', stringsAsFactors = FALSE)
 afr <- read_barcode_vcf('data/AFR_180snp_DR.vcf')
 sea <- read_barcode_vcf('data/SEA_180snp_DR.vcf')
+
+#warning messages
 stopifnot(!anyDuplicated(meta$sample))
 stopifnot(all(c(rownames(afr$x), rownames(sea$x)) %in% meta$sample))
 stopifnot(setequal(meta$sample, c(rownames(afr$x), rownames(sea$x))))
+
+#View and print
 print(table(meta$country))
 cat('AFR:', nrow(afr$x), 'samples;', ncol(afr$x), 'SNPs\n')
 cat('SEA:', nrow(sea$x), 'samples;', ncol(sea$x), 'SNPs\n')
+
+#warning
 stopifnot(ncol(afr$x) == 180L, ncol(sea$x) == 180L)
 ```
 
@@ -52,16 +66,28 @@ stopifnot(ncol(afr$x) == 180L, ncol(sea$x) == 180L)
 
 ## 2. Genotype quality control and missingness
 
-A missing genotype is not the reference allele. The helper reader accepts haploid `0`/`1` and homozygous diploid-style `0/0`/`1/1` calls as a single parasite barcode state; missing and mixed calls are `NA`.
+A missing genotype is not the reference allele. The small VCF reader in `helpers.R` accepts haploid `0`/`1` calls as a single parasite barcode state; missing calls are `NA`.
+
+### Exercises for Section 2. Filter the Dataset and Calculate Missingness
+- Which plots are most informative?
+- Why should you filter the data?
+- Are these mostly complete datasets or are we missing important information?
 
 ```{r missingness}
+missingness <- function(genotypes) {
+  list(sample = rowMeans(is.na(genotypes)),
+       snp = colMeans(is.na(genotypes)))
+}
+
 qc_af <- missingness(afr$x)
 qc_se <- missingness(sea$x)
 qc_samples <- rbind(data.frame(sample = names(qc_af$sample), missing = qc_af$sample, region = 'Africa'),
                     data.frame(sample = names(qc_se$sample), missing = qc_se$sample, region = 'Southeast Asia'))
+
+
 ggplot(qc_samples, aes(missing, fill = region)) +
   geom_histogram(bins = 20, alpha = .65, position = 'identity') +
-  geom_vline(xintercept = .30, linetype = 2) +
+  geom_vline(xintercept = .08, linetype = 2) +
   facet_wrap(~ region) + theme_minimal() +
   labs(title = 'Sample missingness', x = 'Fraction of missing SNPs', y = 'Samples')
 ```
@@ -69,52 +95,147 @@ ggplot(qc_samples, aes(missing, fill = region)) +
 ```{r missingness-snp}
 qc_snps <- rbind(data.frame(missing = qc_af$snp, region = 'Africa'),
                  data.frame(missing = qc_se$snp, region = 'Southeast Asia'))
+
+
 ggplot(qc_snps, aes(missing, fill = region)) +
-  geom_histogram(bins = 20) + geom_vline(xintercept = .20, linetype = 2) +
+  geom_histogram(bins = 20) + geom_vline(xintercept = .10, linetype = 2) +
   facet_wrap(~ region) + theme_minimal() +
   labs(title = 'SNP missingness', x = 'Fraction of missing samples', y = 'SNPs')
 ```
 
 ```{r filtering}
-# Teaching thresholds: samples <=30% missing; SNPs <=20% missing.
-x_af <- filter_genotypes(afr$x, sample_max = .30, snp_max = .20)
-x_se <- filter_genotypes(sea$x, sample_max = .30, snp_max = .20)
+# Apply QC in two steps: remove poor-quality samples, then poor-quality SNPs.
+# Keeping the two steps visible makes it easier to explore other thresholds.
+
+filter_genotypes <- function(genotypes, sample_max = 0.08, snp_max = 0.10) {
+  sample_missing <- rowMeans(is.na(genotypes))
+  genotypes <- genotypes[sample_missing <= sample_max, , drop = FALSE]
+  snp_missing <- colMeans(is.na(genotypes))
+  genotypes <- genotypes[, snp_missing <= snp_max, drop = FALSE]
+  # Require at least two observed genotypes per marker.
+  genotypes[, colSums(!is.na(genotypes)) >= 2, drop = FALSE]
+}
+
+# Teaching thresholds: samples <=8% missing; SNPs <=10% missing.
+x_af <- filter_genotypes(afr$x, sample_max = .08, snp_max = .10)
+x_se <- filter_genotypes(sea$x, sample_max = .08, snp_max = .10)
 print(data.frame(region = c('Africa','Southeast Asia'),
                  samples_retained = c(nrow(x_af),nrow(x_se)),
                  SNPs_retained = c(ncol(x_af),ncol(x_se))))
 ```
 
-**Exercises:** Change the SNP threshold to 10%. What changes? Which samples have the highest missingness? Are these thresholds suitable for a surveillance study?
+**Exercises:** Change the sample threshold to 5%. What changes? Which samples have the highest missingness? Are these thresholds suitable for a surveillance study?
 
 ## 3. Regional genetic distances
 
 Pairwise distance is the **fraction of discordant alleles among SNPs typed in both samples**. Unlike Euclidean distance, this measure is interpretable as a mismatch proportion. Require at least 10 jointly observed SNPs.
 
 ```{r distances}
+# Pairwise mismatch: count differences only at SNPs typed in BOTH samples.
+# Divide by the number of shared, observed SNPs (not all 180 SNPs).
+pairwise_mismatch <- function(genotypes, min_overlap = 10) {
+  n <- nrow(genotypes)
+  distances <- matrix(0, n, n,
+                      dimnames = list(rownames(genotypes), rownames(genotypes)))
+  overlaps <- matrix(0L, n, n, dimnames = dimnames(distances))
+  for (i in seq_len(n)) {
+    for (j in i:n) {
+      shared <- !is.na(genotypes[i, ]) & !is.na(genotypes[j, ])
+      n_shared <- sum(shared)
+      overlaps[i, j] <- overlaps[j, i] <- n_shared
+      mismatch <- if (n_shared >= min_overlap) {
+        mean(genotypes[i, shared] != genotypes[j, shared])
+      } else NA_real_
+      distances[i, j] <- distances[j, i] <- mismatch
+    }
+  }
+  diag(distances) <- 0
+  list(distance = distances, overlap = overlaps)
+}
+
 d_se <- pairwise_mismatch(x_se, min_overlap = 10)$distance
 d_af <- pairwise_mismatch(x_af, min_overlap = 10)$distance
+
+
 summary(as.vector(d_se[upper.tri(d_se)]))
+
+#warning
 stopifnot(!anyNA(d_se), !anyNA(d_af))
 ```
 
 ## 4. PCoA: regional population structure
 
-PCoA represents genetic distance in a low-dimensional plot. Nearby points have similar barcodes; axes do not represent geographic coordinates.
+PCoA represents genetic distance in a low-dimensional plot. Nearby points have similar SNPs; axes do not represent geographic coordinates.
+
+### Exercises for Section 4. PCoA / MDS Plot (Population Structure)
+- What patterns do you observe in this section?
+- Which samples or populations stand out?
+- What does this tell you about the population structure?
+- Why do we use PCoA plots?
+
+Other tasks:
+
+- Use [ggplot2](https://ggplot2.tidyverse.org/) to change colours or change the shapes of the countries.
 
 ```{r regional-pcoa}
+# Classical multidimensional scaling (PCoA) of a genetic distance matrix.
+# The first two axes capture major patterns of barcode similarity.
+make_pcoa <- function(distance_matrix, metadata, plot_title) {
+  stopifnot(!anyNA(distance_matrix))
+  pcoa <- cmdscale(as.dist(distance_matrix), k = 2, eig = TRUE, add = TRUE)
+  coordinates <- data.frame(sample = rownames(pcoa$points),
+                            PC1 = pcoa$points[, 1], PC2 = pcoa$points[, 2])
+  coordinates$country <- metadata$country[match(coordinates$sample, metadata$sample)]
+  positive_eigenvalues <- pmax(pcoa$eig, 0)
+  percent <- 100 * positive_eigenvalues[1:2] / sum(positive_eigenvalues)
+  ggplot(coordinates, aes(PC1, PC2, colour = country)) +
+    geom_point(alpha = 0.8, size = 2) + theme_minimal() +
+    labs(title = plot_title,
+         x = paste0('PCoA 1 (', round(percent[1], 1), '%)'),
+         y = paste0('PCoA 2 (', round(percent[2], 1), '%)'))
+}
+
 print(make_pcoa(d_se, meta, 'Southeast Asian barcode PCoA'))
 print(make_pcoa(d_af, meta, 'African barcode PCoA'))
+
 ```
 
 **Exercises:** Which populations cluster? Do you see variation within countries? Try colouring points by site instead of country in `make_pcoa()`.
 
 ## 5. Neighbour-joining trees
 
-Neighbour joining displays a distance-based clustering summary; it does **not** by itself reconstruct the direction of transmission. We use `ape` instead of `ggtree`.
+Neighbour joining displays a distance-based clustering summary.
+
+Exercises for Section 5. Phylogenetic Tree (Neighbor-Joining)
+- What patterns do you observe in this section?
+- Which samples or populations stand out?
+- What does this tell you about the population structure?
+- Why do we use phylogentic trees plots?
+
+Other tasks:
+
+- Use [ggplot2](https://ggplot2.tidyverse.org/) to change colours or change the shapes of the countries.
 
 ```{r regional-trees, fig.height=7}
+# Neighbour-joining builds an unrooted distance-based tree.
+# Tip colours indicate sampling country, not transmission direction.
+plot_nj <- function(distance_matrix, metadata, plot_title) {
+  stopifnot(!anyNA(distance_matrix))
+  tree <- ape::njs(as.dist(distance_matrix))
+  countries <- sort(unique(metadata$country))
+  palette <- setNames(grDevices::hcl.colors(length(countries), 'Dark 3'), countries)
+  tip_country <- metadata$country[match(tree$tip.label, metadata$sample)]
+  ape::plot.phylo(tree, type = 'fan', show.tip.label = FALSE,
+                  edge.width = 0.7, main = plot_title)
+  ape::tiplabels(pch = 16, col = palette[tip_country], cex = 0.65)
+  legend('topleft', legend = names(palette), col = palette,
+         pch = 16, cex = 0.7, bty = 'n')
+  invisible(tree)
+}
+
 plot_nj(d_se, meta, 'Southeast Asia: neighbour-joining tree')
 plot_nj(d_af, meta, 'Africa: neighbour-joining tree')
+
 ```
 
 **Discuss:** Are there country-specific groups? Do the tree and PCoA tell a consistent story?
@@ -124,38 +245,75 @@ plot_nj(d_af, meta, 'Africa: neighbour-joining tree')
 For each SNP, estimate the probability that two different sampled haploid parasite genotypes carry different alleles. This is an unbiased, sample-size-corrected biallelic diversity estimate, averaged across **typed barcode SNPs**. Because this is an ascertained marker panel, **do not interpret the result as genome-wide nucleotide diversity (π)**.
 
 ```{r diversity}
+# Biallelic haploid diversity at a SNP: 2p(1-p), where p is ALT frequency.
+# Apply n/(n-1) to correct for finite sample size at each typed SNP.
+# Average over barcode markers; this is NOT genome-wide nucleotide diversity.
+site_diversity <- function(genotypes, metadata) {
+  sites <- split(metadata$sample, metadata$site)
+  do.call(rbind, lapply(names(sites), function(site_name) {
+    ids <- intersect(sites[[site_name]], rownames(genotypes))
+    if (!length(ids)) return(NULL)
+    z <- genotypes[ids, , drop = FALSE]
+    n_typed <- colSums(!is.na(z))
+    alt_frequency <- colMeans(z, na.rm = TRUE)
+    diversity_per_snp <- 2 * alt_frequency * (1 - alt_frequency) *
+      n_typed / (n_typed - 1)
+    diversity_per_snp[n_typed < 2] <- NA_real_
+    data.frame(site = site_name,
+               country = metadata$country[match(ids[1], metadata$sample)],
+               pi_barcode = if (all(is.na(diversity_per_snp))) NA_real_
+                            else mean(diversity_per_snp, na.rm = TRUE),
+               n_samples = length(ids),
+               n_loci = sum(!is.na(diversity_per_snp)))
+  }))
+}
+
 diversity_af <- site_diversity(x_af, meta)
 diversity_se <- site_diversity(x_se, meta)
 diversity <- rbind(diversity_af, diversity_se)
+
+
 print(diversity[order(diversity$pi_barcode, decreasing = TRUE), ])
+
+
 ggplot(diversity, aes(reorder(site, pi_barcode), pi_barcode, fill = country)) +
   geom_col() + coord_flip() + theme_minimal() +
   labs(title = 'Mean per-SNP barcode diversity by site', x = 'Site',
        y = 'Sample-size-corrected barcode diversity')
 ```
 
-**Optional discussion:** FST quantifies differentiation among populations. For this introductory workshop we focus on directly interpretable distances and diversity rather than requiring `poppr` or `hierfstat`.
 
 ## 7. Combine the global 180-SNP barcode
 
-The **replacement synthetic VCFs** share the same 180 barcode markers, positions and REF/ALT definitions. Nevertheless, a robust pipeline checks allele compatibility before combining data. Any reversed allele definitions are recoded; incompatible variants would be excluded and reported. This prevents a common error when merging real VCFs.
+The **synthetic VCFs** share the same 180 barcode markers, positions and REF/ALT definitions. Nevertheless, a robust pipeline checks allele compatibility before combining data. Any reversed allele definitions are recoded; incompatible variants would be excluded and reported. This prevents a common error when merging real VCFs.
+
 
 ```{r harmonise}
 harmonised <- harmonise_vcfs(afr, sea)
+
 print(data.frame(markers_harmonised = harmonised$compatible,
                  alleles_flipped = harmonised$swapped,
                  incompatible = harmonised$incompatible))
+
+#warning
 stopifnot(harmonised$compatible == 180L, harmonised$incompatible == 0L)
-x_all <- filter_genotypes(harmonised$x, sample_max = .30, snp_max = .20)
+
+x_all <- filter_genotypes(harmonised$x, sample_max = .08, snp_max = .10)
+
 cat('Global comparison:', nrow(x_all), 'samples and', ncol(x_all), 'SNPs after QC\n')
+
+#warning
 stopifnot(ncol(x_all) >= 100L)
+
 d_all <- pairwise_mismatch(x_all, min_overlap = 100)$distance
+
+#warning
 stopifnot(!anyNA(d_all))
 ```
 
-**Discuss:** Why should REF/ALT coding be checked even if marker IDs match? Why can the post-QC number of markers be below 180?
-
 ## 8. Global PCoA and neighbour-joining tree
+
+Now merge the two datasets together to get an understanding on related individuals.
 
 ```{r global-pcoa}
 print(make_pcoa(d_all, meta, paste0('Global PCoA: ',ncol(x_all),' harmonised SNPs')))
@@ -169,8 +327,6 @@ plot_nj(d_all, meta, paste0('Global neighbour-joining tree (',ncol(x_all),' SNPs
 
 ## 9. Geographic sampling locations
 
-To avoid system dependencies (`sf`, Natural Earth), this workshop uses a longitude/latitude **sampling scatterplot**. It is a geographic coordinate plot, **not a political-boundary map**. This retains the spatial comparison and can be rendered without map downloads.
-
 ```{r sample-map}
 print(plot_locations(meta, 'Sampling locations (simulated coordinates)'))
 ```
@@ -179,7 +335,7 @@ print(plot_locations(meta, 'Sampling locations (simulated coordinates)'))
 
 ## 10. Drug-resistance markers
 
-Resistance markers are provided as simulated metadata. They are not used in the neutral barcode distance analysis. `WT` indicates the teaching dataset's wild-type state, and other values indicate the listed amino-acid state; marker presence alone does not establish clinical treatment failure.
+Resistance markers are provided as simulated metadata. They are not used in the neutral barcode distance analysis. To get this information, samples would be processed using a drug resistant assay. `WT` indicates wild-type, and other values indicate the listed amino-acids; marker presence alone does not establish clinical treatment failure.
 
 ```{r c580y}
 dr <- aggregate(sample ~ country + kelch13_C580Y, meta, length)
@@ -256,40 +412,62 @@ print(ggplot() +
 DAPC is a supervised multivariate method when population labels are provided. Here, **country labels are known**; this analysis describes separation among the specified groups, rather than independently discovering the origin of Namibia parasites. PCA retention is capped conservatively to avoid the interactive console prompts used in the original document.
 
 ```{r dapc, fig.width=9}
-# Missing data are imputed by the SNP mean for this exploratory ordination only.
 x_dapc <- x_all
+
 for (j in seq_len(ncol(x_dapc))) {
-  miss <- is.na(x_dapc[,j])
-  if (any(miss)) x_dapc[miss,j] <- mean(x_dapc[,j], na.rm = TRUE)
+  miss <- is.na(x_dapc[, j])
+
+  if (any(miss)) {
+    x_dapc[miss, j] <- mean(x_dapc[, j], na.rm = TRUE)}
 }
-groups <- factor(meta$country[match(rownames(x_dapc), meta$sample)])
-# DAPC on a numeric sample x SNP matrix; noninteractive and reproducible.
-n_pca <- min(15L, ncol(x_dapc)-1L, nrow(x_dapc)-length(levels(groups))-1L)
-n_da <- min(2L, length(levels(groups))-1L)
-stopifnot(n_pca >= 2, n_da >= 1)
-dapc_fit <- adegenet::dapc(x_dapc, pop = groups, n.pca = n_pca, n.da = n_da)
-dapc_coords <- as.data.frame(dapc_fit$ind.coord)
-dapc_coords$country <- groups
-names(dapc_coords)[1:2] <- c('LD1','LD2')
-print(ggplot(dapc_coords, aes(LD1, LD2, colour = country)) +
-        geom_point(size = 2, alpha = .8) + theme_minimal() +
-        labs(title = 'DAPC by known country labels'))
+
+groups <- factor(
+  meta$country[match(rownames(x_dapc), meta$sample)])
+stopifnot(!anyNA(groups))
+
+# Run DAPC
+# n.pca = number of principal components retained
+# n.da  = number of discriminant axes retained
+
+n_pca <- 30
+n_da <- 4
+
+dapc_fit <- adegenet::dapc(
+  x_dapc,
+  grp = groups,
+  n.pca = n_pca,
+  n.da = n_da
+)
+
+
+scatter(dapc_fit, scree.da=FALSE, scree.pca=FALSE,
+cell=1.5, cex=4, solid=0.8, bg="white",cstar=0, clab=0, leg=TRUE)
+
+# density plots
+scatter(dapc_fit,1,1,  bg="white",
+scree.da=FALSE, legend=TRUE, solid=0.9)
+
+# membership probability
+compoplot(dapc_fit, lab="", posi=list(x=100,y=-.03), cleg=.7)
+
 ```
 
 **Exercise:** Why is DAPC supervised here while PCoA is not? What would happen if Namibia were excluded from model training and then predicted?
 
-## 13. New exercise: genetic similarity heatmap
+## 13. Genetic similarity heatmap
 
 For a readable heatmap, use a fixed selection of outbreak samples and a small reference subset. The complete distance matrix is retained for all calculations.
 
 ```{r distance-heatmap, fig.width=9, fig.height=7}
 set.seed(42)
+
 nam <- intersect(rownames(d_all), meta$sample[meta$country == 'Namibia'])
 ref_by_country <- split(meta$sample[meta$country != 'Namibia'], meta$country[meta$country != 'Namibia'])
 ref_subset <- unlist(lapply(ref_by_country, function(ids) head(intersect(ids, rownames(d_all)), 3)), use.names = FALSE)
 chosen <- c(head(nam, 12), ref_subset)
 subD <- d_all[chosen, chosen, drop = FALSE]
 heat <- as.data.frame(as.table(subD)); names(heat) <- c('sample1','sample2','mismatch')
+
 ggplot(heat, aes(sample1, sample2, fill = mismatch)) +
   geom_tile() + scale_fill_viridis_c() + coord_equal() +
   theme_minimal() + theme(axis.text.x = element_text(angle = 90, hjust = 1, size = 6),
@@ -298,13 +476,14 @@ ggplot(heat, aes(sample1, sample2, fill = mismatch)) +
        x = NULL, y = NULL, fill = 'Mismatch')
 ```
 
-## 14. New exercise: nearest reference populations
+## 14. Nearest reference populations
 
 For each Namibian sample, identify the reference country with the **lowest average genetic mismatch**. This is an exploratory *similarity ranking*, not a validated geographic classifier. Even with 180 shared markers, uneven reference sampling, barcode resolution and potentially missing source populations limit interpretation.
 
 ```{r nearest-reference}
 nam <- intersect(rownames(d_all), meta$sample[meta$country == 'Namibia'])
 reference_countries <- setdiff(sort(unique(meta$country)), 'Namibia')
+
 # Country-level summary across all outbreak-reference sample pairs.
 ranking <- do.call(rbind, lapply(reference_countries, function(ctry) {
   ids <- intersect(rownames(d_all), meta$sample[meta$country == ctry])
@@ -312,6 +491,7 @@ ranking <- do.call(rbind, lapply(reference_countries, function(ctry) {
              mean_mismatch = mean(d_all[nam, ids, drop = FALSE]),
              n_reference = length(ids))
 }))
+
 ranking <- ranking[order(ranking$mean_mismatch), ]
 print(ranking)
 print(ggplot(ranking, aes(reorder(reference_country, mean_mismatch), mean_mismatch)) +
@@ -319,7 +499,7 @@ print(ggplot(ranking, aes(reorder(reference_country, mean_mismatch), mean_mismat
   labs(title = 'Namibia outbreak: average mismatch to reference countries',
        x = 'Reference country', y = 'Mean pairwise SNP mismatch'))
 
-# More informative: rank reference countries for EACH outbreak sample.
+
 per_sample <- do.call(rbind, lapply(nam, function(id) {
   scores <- vapply(reference_countries, function(ctry) {
     refs <- intersect(rownames(d_all), meta$sample[meta$country == ctry])
@@ -331,7 +511,10 @@ per_sample <- do.call(rbind, lapply(nam, function(id) {
              mismatch = unname(scores[best]),
              margin_to_second = unname(ordered[2] - ordered[1]))
 }))
+
+
 print(table(per_sample$nearest_reference))
+
 print(ggplot(per_sample, aes(nearest_reference, fill = nearest_reference)) +
   geom_bar() + coord_flip() + theme_minimal() + guides(fill = 'none') +
   labs(title = 'Closest reference country for each Namibia sample',
@@ -344,10 +527,11 @@ print(ggplot(per_sample, aes(nearest_reference, fill = nearest_reference)) +
 
 ## 15. Outbreak investigation: weigh the hypotheses
 
-Use your QC, PCoA, tree, heatmap, nearest-reference results and drug-resistance patterns to evaluate **local resurgence**, **regional importation**, and **long-distance importation**. For each hypothesis, describe the genetic observations supporting it, observations arguing against it, and additional evidence needed. **Do not equate barcode ancestry with a confirmed place of infection.**
+Use your QC, PCoA, tree, heatmap, nearest-reference results and drug-resistance patterns to evaluate **local resurgence**, **regional importation**, and **long-distance importation**. For each hypothesis, describe the genetic observations supporting it, observations arguing against it, and additional evidence needed.
 
 **Discussion questions:** Are all 200 cases likely to share a single origin? Could several introductions occur in the same period? How would missing reference countries or mixed infections affect your conclusions? What travel and longitudinal sampling information would strengthen the investigation?
 
 ## End of workshop
 
 **Take-home message:** Population genomics can reveal structure and genetic similarity, but reliable source attribution requires harmonised markers, representative reference populations and epidemiological evidence.
+

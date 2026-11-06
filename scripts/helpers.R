@@ -1,3 +1,5 @@
+# Minimal supporting utilities: VCF import, marker harmonisation and coordinate plotting.
+# Core population-genetic calculations are taught directly in the RMarkdown.
 # Teaching utilities: biallelic, haploid or homozygous diploid-coded genotypes.
 read_barcode_vcf <- function(path) {
   lines <- readLines(path, warn = FALSE)
@@ -23,26 +25,7 @@ read_barcode_vcf <- function(path) {
   list(x = t(x), variants = data.frame(key = key, chrom = d[['#CHROM']],
        pos = d$POS, id = d$ID, ref = d$REF, alt = d$ALT))
 }
-missingness <- function(x) list(sample = rowMeans(is.na(x)), snp = colMeans(is.na(x)))
-filter_genotypes <- function(x, sample_max = 0.30, snp_max = 0.20) {
-  x <- x[rowMeans(is.na(x)) <= sample_max, , drop = FALSE]
-  x <- x[, colMeans(is.na(x)) <= snp_max, drop = FALSE]
-  x <- x[, colSums(!is.na(x)) > 1, drop = FALSE]
-  x
-}
 # Pairwise mismatch proportion; loci missing in either sample are excluded.
-pairwise_mismatch <- function(x, min_overlap = 10) {
-  n <- nrow(x); D <- matrix(0, n, n, dimnames = list(rownames(x), rownames(x)))
-  O <- matrix(0L, n, n, dimnames = dimnames(D))
-  for (i in seq_len(n)) for (j in i:n) {
-    ok <- !is.na(x[i, ]) & !is.na(x[j, ])
-    O[i,j] <- O[j,i] <- sum(ok)
-    d <- if (sum(ok) >= min_overlap) mean(x[i,ok] != x[j,ok]) else NA_real_
-    D[i,j] <- D[j,i] <- d
-  }
-  diag(D) <- 0
-  list(distance = D, overlap = O)
-}
 # Restrict to allele-compatible markers, reversing 0/1 if REF and ALT are swapped.
 harmonise_vcfs <- function(a, b) {
   common <- intersect(a$variants$key, b$variants$key)
@@ -58,42 +41,7 @@ harmonise_vcfs <- function(a, b) {
   list(x = rbind(xa, xb), compatible = length(keys), incompatible = sum(!keep),
        swapped = sum(flip[keep]), keys = keys)
 }
-make_pcoa <- function(D, meta, title) {
-  if (anyNA(D)) stop('Insufficient shared SNPs for PCoA; review filtering')
-  fit <- cmdscale(as.dist(D), k = 2, eig = TRUE, add = TRUE)
-  coords <- as.data.frame(fit$points); names(coords) <- c('Axis1','Axis2')
-  coords$sample <- rownames(coords)
-  coords <- merge(coords, meta[, c('sample','country','site')], by = 'sample', sort = FALSE)
-  ev <- pmax(fit$eig,0); pct <- round(100 * ev[1:2] / sum(ev), 1)
-  ggplot2::ggplot(coords, ggplot2::aes(Axis1, Axis2, colour = country)) +
-    ggplot2::geom_point(size = 2, alpha = .85) + ggplot2::theme_minimal() +
-    ggplot2::labs(title = title, x = paste0('PCoA 1 (',pct[1],'%)'),
-                  y = paste0('PCoA 2 (',pct[2],'%)'))
-}
-plot_nj <- function(D, meta, title) {
-  if (anyNA(D)) stop('Insufficient shared SNPs for tree')
-  tree <- ape::nj(as.dist(D))
-  cols <- setNames(grDevices::hcl.colors(length(unique(meta$country)), 'Dark 3'),
-                   sort(unique(meta$country)))
-  tip_country <- meta$country[match(tree$tip.label, meta$sample)]
-  ape::plot.phylo(tree, type = 'fan', show.tip.label = FALSE, edge.width = .7,
-                  main = title, no.margin = FALSE)
-  ape::tiplabels(pch = 16, col = cols[tip_country], cex = .65)
-  legend('topleft', legend = names(cols), col = cols, pch = 16, cex = .7, bty = 'n')
-  invisible(tree)
-}
 # Sample-size corrected diversity at each typed biallelic SNP.
-site_diversity <- function(x, meta) {
-  groups <- split(meta$sample, meta$site)
-  do.call(rbind, lapply(names(groups), function(site) {
-    z <- x[intersect(groups[[site]], rownames(x)), , drop = FALSE]
-    n <- colSums(!is.na(z)); p <- colMeans(z, na.rm = TRUE)
-    h <- 2*p*(1-p)*n/(n-1); h[n < 2] <- NA_real_
-    data.frame(site = site, country = meta$country[match(groups[[site]][1], meta$sample)],
-               pi_barcode = if (all(is.na(h))) NA_real_ else mean(h, na.rm = TRUE), n_samples = nrow(z),
-               n_loci = sum(!is.na(h)))
-  }))
-}
 # Lightweight schematic geography: coordinate grid + supplied sampling points.
 # No external boundary files, geospatial libraries or online requests required.
 plot_locations <- function(meta, title, colour_var = 'country') {
