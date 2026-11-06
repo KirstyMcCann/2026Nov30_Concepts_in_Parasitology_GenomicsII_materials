@@ -21,9 +21,9 @@ In early 2026, an unexpected cluster of approximately 200 *Plasmodium falciparum
 
 To investigate, all cases were genotyped using a global **180-SNP barcode**, providing a compact yet highly informative set of markers for population structure, relatedness, and transmission inference.
 
-The team genotyped **200 Namibian outbreak samples** and reference samples from Africa and Southeast Asia using a common **180-SNP barcode**. You have two VCF files and sample metadata. **Which genetic evidence supports or challenges each hypothesis?**
+The team genotyped 200 Namibian outbreak samples and reference samples from Africa and Southeast Asia using a common 180-SNP barcode. You have two VCF files and sample metadata. Which genetic evidence supports or challenges each hypothesis?
 
-Genetic similarity can support a hypothesis about ancestry, but **cannot independently establish the direction of parasite movement or the place of infection**. Discuss travel history, sampling bias, and unsampled populations.
+Genetic similarity can support a hypothesis about ancestry, but cannot independently establish the direction of parasite movement or the place of infection. Discuss travel history, sampling bias, and unsampled populations.
 
 ## How to use this workshop?
 
