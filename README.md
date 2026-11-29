@@ -1,6 +1,7 @@
 # 2026 November 30 Concepts in Parasitology Genomics II materials
 
-To access the slides that accompanies this workshop: [click here!]
+To access the slides that accompanies this workshop: [Slides for Workshop](https://kirstymccann.github.io/2026_CiP_pfal_outbreak_slides/Population_Genomics_Workshop_slides.html#/title-slide)
+
 
 ## Contents
 - `metadata_samples.txt` - this file contains the name of the dataset samples and information recording the collection site, country and if there are any drug resistant mutations present.
