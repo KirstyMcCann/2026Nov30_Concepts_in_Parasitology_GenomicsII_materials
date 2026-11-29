@@ -104,9 +104,6 @@ ggplot(qc_snps, aes(missing, fill = region)) +
 ```
 
 ```{r filtering}
-# Apply QC in two steps: remove poor-quality samples, then poor-quality SNPs.
-# Keeping the two steps visible makes it easier to explore other thresholds.
-
 filter_genotypes <- function(genotypes, sample_max = 0.08, snp_max = 0.10) {
   sample_missing <- rowMeans(is.na(genotypes))
   genotypes <- genotypes[sample_missing <= sample_max, , drop = FALSE]
@@ -116,7 +113,6 @@ filter_genotypes <- function(genotypes, sample_max = 0.08, snp_max = 0.10) {
   genotypes[, colSums(!is.na(genotypes)) >= 2, drop = FALSE]
 }
 
-# Teaching thresholds: samples <=8% missing; SNPs <=10% missing.
 x_af <- filter_genotypes(afr$x, sample_max = .08, snp_max = .10)
 x_se <- filter_genotypes(sea$x, sample_max = .08, snp_max = .10)
 print(data.frame(region = c('Africa','Southeast Asia'),
@@ -131,8 +127,6 @@ print(data.frame(region = c('Africa','Southeast Asia'),
 Pairwise distance is the **fraction of discordant alleles among SNPs typed in both samples**. Unlike Euclidean distance, this measure is interpretable as a mismatch proportion. Require at least 10 jointly observed SNPs.
 
 ```{r distances}
-# Pairwise mismatch: count differences only at SNPs typed in BOTH samples.
-# Divide by the number of shared, observed SNPs (not all 180 SNPs).
 pairwise_mismatch <- function(genotypes, min_overlap = 10) {
   n <- nrow(genotypes)
   distances <- matrix(0, n, n,
@@ -247,7 +241,7 @@ For each SNP, estimate the probability that two different sampled haploid parasi
 ```{r diversity}
 # Biallelic haploid diversity at a SNP: 2p(1-p), where p is ALT frequency.
 # Apply n/(n-1) to correct for finite sample size at each typed SNP.
-# Average over barcode markers; this is NOT genome-wide nucleotide diversity.
+# Average over barcode markers; this is not genome-wide nucleotide diversity.
 site_diversity <- function(genotypes, metadata) {
   sites <- split(metadata$sample, metadata$site)
   do.call(rbind, lapply(names(sites), function(site_name) {
@@ -475,61 +469,6 @@ ggplot(heat, aes(sample1, sample2, fill = mismatch)) +
   labs(title = 'Pairwise barcode mismatch heatmap (selected samples)',
        x = NULL, y = NULL, fill = 'Mismatch')
 ```
-
-## 14. Nearest reference populations
-
-For each Namibian sample, identify the reference country with the **lowest average genetic mismatch**. This is an exploratory *similarity ranking*, not a validated geographic classifier. Even with 180 shared markers, uneven reference sampling, barcode resolution and potentially missing source populations limit interpretation.
-
-```{r nearest-reference}
-nam <- intersect(rownames(d_all), meta$sample[meta$country == 'Namibia'])
-reference_countries <- setdiff(sort(unique(meta$country)), 'Namibia')
-
-# Country-level summary across all outbreak-reference sample pairs.
-ranking <- do.call(rbind, lapply(reference_countries, function(ctry) {
-  ids <- intersect(rownames(d_all), meta$sample[meta$country == ctry])
-  data.frame(reference_country = ctry,
-             mean_mismatch = mean(d_all[nam, ids, drop = FALSE]),
-             n_reference = length(ids))
-}))
-
-ranking <- ranking[order(ranking$mean_mismatch), ]
-print(ranking)
-print(ggplot(ranking, aes(reorder(reference_country, mean_mismatch), mean_mismatch)) +
-  geom_col(fill = 'steelblue') + coord_flip() + theme_minimal() +
-  labs(title = 'Namibia outbreak: average mismatch to reference countries',
-       x = 'Reference country', y = 'Mean pairwise SNP mismatch'))
-
-
-per_sample <- do.call(rbind, lapply(nam, function(id) {
-  scores <- vapply(reference_countries, function(ctry) {
-    refs <- intersect(rownames(d_all), meta$sample[meta$country == ctry])
-    mean(d_all[id, refs])
-  }, numeric(1))
-  best <- which.min(scores)
-  ordered <- sort(scores)
-  data.frame(sample = id, nearest_reference = names(scores)[best],
-             mismatch = unname(scores[best]),
-             margin_to_second = unname(ordered[2] - ordered[1]))
-}))
-
-
-print(table(per_sample$nearest_reference))
-
-print(ggplot(per_sample, aes(nearest_reference, fill = nearest_reference)) +
-  geom_bar() + coord_flip() + theme_minimal() + guides(fill = 'none') +
-  labs(title = 'Closest reference country for each Namibia sample',
-       x = 'Reference country', y = 'Outbreak samples'))
-```
-
-**Exercise:** Does the country-wide average hide different groups of outbreak cases? What does a small margin between the two best-matching countries imply?
-
-**Final investigation:** Which reference country is most similar? Do the PCoA, tree, heatmap and resistance markers agree? Can you conclude where the outbreak originated, or only generate hypotheses? What additional data would you collect (travel histories, dense genomes, sampling from unsurveyed countries, temporal data)?
-
-## 15. Outbreak investigation: weigh the hypotheses
-
-Use your QC, PCoA, tree, heatmap, nearest-reference results and drug-resistance patterns to evaluate **local resurgence**, **regional importation**, and **long-distance importation**. For each hypothesis, describe the genetic observations supporting it, observations arguing against it, and additional evidence needed.
-
-**Discussion questions:** Are all 200 cases likely to share a single origin? Could several introductions occur in the same period? How would missing reference countries or mixed infections affect your conclusions? What travel and longitudinal sampling information would strengthen the investigation?
 
 ## End of workshop
 
